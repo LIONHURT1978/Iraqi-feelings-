@@ -10,12 +10,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { DEMO_CONFUSION_MATRIX } from '../data/demoData';
+import { computeModelEvaluation } from '../lib/metrics';
 import { downloadTextFile } from '../lib/metrics';
 import {
   EMO6_LIST,
   MODEL_FAMILY_LABELS,
   VALIDATION_STATUS_LABELS,
+  type CorpusPhrase,
   type ModelExperiment,
   type ModelFamily,
   type PlatformLevel,
@@ -25,6 +26,7 @@ import { AcademicNoticeBanner } from './AcademicNoticeBanner';
 
 interface Props {
   experiments: ModelExperiment[];
+  corpus: CorpusPhrase[];
   level: PlatformLevel;
   onAddExperiment: (exp: Omit<ModelExperiment, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onDeleteExperiment: (id: string) => Promise<void>;
@@ -32,6 +34,7 @@ interface Props {
 
 export function ExperimentsView({
   experiments,
+  corpus,
   level,
   onAddExperiment,
   onDeleteExperiment,
@@ -55,6 +58,8 @@ export function ExperimentsView({
   const [isIndependentTestSet, setIsIndependentTestSet] = useState(false);
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('preliminary');
   const [notes, setNotes] = useState('');
+
+  const evaluation = computeModelEvaluation(corpus);
 
   const chartData = experiments.map((exp) => ({
     name: MODEL_FAMILY_LABELS[exp.modelFamily],
@@ -281,82 +286,97 @@ export function ExperimentsView({
         </div>
       </div>
 
-      {/* 6x6 Confusion Matrix */}
+      {/* Evidence-based evaluation from reviewed analyzer samples */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            مصفوفة الالتباس التوضيحية (EMO-6 × EMO-6)
+            تقييم EMO-6 على عينات محللة ومراجعة بشرياً
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            الصفوف تمثل الوسم البشري المرجعي والأعمدة تمثل تنبؤ النموذج (بيانات مرجعية أولية لرصد الخلط بين «الإجهاد» و«الإحباط»).
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+            تُحسب المؤشرات حصراً من الجمل المحفوظة عبر المحلل التفاعلي ثم اعتمد مراجع بشري ووسمها «موثّق بشرياً».
+            لا تدخل العبارات المستوردة أو الموسومة يدوياً في تقييم تنبؤ النموذج.
           </p>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse min-w-[600px]">
-            <thead>
-              <tr>
-                <th className="p-2.5 text-right font-medium text-slate-500 border border-slate-200 bg-slate-50">
-                  المرجع / التنبؤ
-                </th>
-                {EMO6_LIST.map((col) => (
-                  <th
-                    key={col.id}
-                    className="p-2.5 text-center font-medium text-slate-700 border border-slate-200 bg-slate-50"
-                  >
-                    {col.labelAr}
-                  </th>
-                ))}
-                <th className="p-2.5 text-center font-medium text-slate-500 border border-slate-200 bg-slate-50">
-                  Recall
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {EMO6_LIST.map((row, rIdx) => {
-                const rowVals = DEMO_CONFUSION_MATRIX[rIdx];
-                const total = rowVals.reduce((a, b) => a + b, 0);
-                const diag = rowVals[rIdx];
-                const recallPct = total > 0 ? Math.round((diag / total) * 1000) / 10 : 0;
-                return (
-                  <tr key={row.id}>
-                    <th className="p-2.5 text-right font-medium text-slate-800 border border-slate-200 bg-slate-50/70 whitespace-nowrap">
-                      {row.labelAr}
-                    </th>
-                    {rowVals.map((val, cIdx) => {
-                      const isDiag = rIdx === cIdx;
-                      const intensity = total > 0 ? val / total : 0;
-                      const bg = isDiag
-                        ? `rgba(15, 118, 110, ${Math.min(0.85, Math.max(0.18, intensity))})`
-                        : val > 0
-                          ? `rgba(220, 38, 38, ${Math.min(0.35, intensity * 1.4)})`
-                          : '#FFFFFF';
-                      return (
-                        <td
-                          key={cIdx}
-                          style={{ backgroundColor: bg }}
-                          className={`p-2.5 text-center font-mono tabular-nums border border-slate-200 ${
-                            isDiag && intensity > 0.5
-                              ? 'text-white font-semibold'
-                              : 'text-slate-800'
-                          }`}
-                        >
-                          {val}
-                        </td>
-                      );
-                    })}
-                    <td
-                      dir="ltr"
-                      className="p-2.5 text-center font-mono tabular-nums text-slate-700 border border-slate-200 bg-slate-50/40"
-                    >
-                      {recallPct.toFixed(1)}%
-                    </td>
+        {evaluation.sampleCount === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-5 text-sm text-slate-700 leading-relaxed">
+            لا توجد عينات مؤهلة للتقييم بعد. حلّل جملة من صفحة المحلل، اختر «إضافة للمجموعة الموسومة»،
+            ثم افتح قاعدة العبارات واضغط «تحكيم» وحدد الوسم البشري واحفظ الحالة «موثّق بشرياً».
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {[
+                ['عدد العينات', String(evaluation.sampleCount)],
+                ['Accuracy', evaluation.accuracy],
+                ['Macro Precision', evaluation.macroPrecision],
+                ['Macro Recall', evaluation.macroRecall],
+                ['Macro F1', evaluation.macroF1],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+                  <p className="text-xs text-slate-500">{label}</p>
+                  <p className="mt-1 text-xl font-semibold font-mono tabular-nums text-slate-900">
+                    {typeof value === 'number' ? `${(value * 100).toFixed(1)}%` : value}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-slate-600">
+              Cohen’s κ: <strong dir="ltr">{evaluation.kappa === null ? '—' : evaluation.kappa.toFixed(3)}</strong>
+              {' · '}هذه مؤشرات أولية على العينات المراجعة المتاحة، وليست إثباتاً للتعميم أو اعتماداً بحثياً نهائياً.
+            </p>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse min-w-[620px]">
+                <thead>
+                  <tr>
+                    <th className="p-2.5 text-right border border-slate-200 bg-slate-50">الوسم البشري \ تنبؤ النموذج</th>
+                    {EMO6_LIST.map((item) => (
+                      <th key={item.id} className="p-2.5 text-center border border-slate-200 bg-slate-50">{item.labelAr}</th>
+                    ))}
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {EMO6_LIST.map((row, rowIndex) => (
+                    <tr key={row.id}>
+                      <th className="p-2.5 text-right border border-slate-200 bg-slate-50">{row.labelAr}</th>
+                      {evaluation.confusionMatrix[rowIndex].map((value, colIndex) => (
+                        <td key={colIndex} className={`p-2.5 text-center font-mono tabular-nums border border-slate-200 ${rowIndex === colIndex && value > 0 ? 'bg-teal-100 font-semibold text-teal-900' : 'text-slate-700'}`}>
+                          {value}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs min-w-[520px]">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="p-2.5 text-right">الفئة</th>
+                    <th className="p-2.5 text-left">الدعم</th>
+                    <th className="p-2.5 text-left">Precision</th>
+                    <th className="p-2.5 text-left">Recall</th>
+                    <th className="p-2.5 text-left">F1</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {evaluation.perClass.map((item) => (
+                    <tr key={item.id}>
+                      <td className="p-2.5 font-medium text-slate-800">{item.labelAr}</td>
+                      <td className="p-2.5 font-mono">{item.support}</td>
+                      <td className="p-2.5 font-mono">{(item.precision * 100).toFixed(1)}%</td>
+                      <td className="p-2.5 font-mono">{(item.recall * 100).toFixed(1)}%</td>
+                      <td className="p-2.5 font-mono">{(item.f1 * 100).toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Add Experiment Modal */}
