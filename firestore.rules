@@ -1,0 +1,413 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'iipswisam@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function hasRoleDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isResearcherOrAdmin() {
+      return isAdmin() || (hasRoleDoc() && getUserRole() == 'researcher');
+    }
+
+    function isInstitutionalOrAdmin() {
+      return isAdmin() || (hasRoleDoc() && getUserRole() == 'institutional');
+    }
+
+    function isEmotion(val) {
+      return val in ['frustration', 'anxiety', 'fatigue', 'confusion', 'hope', 'joy'];
+    }
+
+    function isOptionalEmotion(val) {
+      return val in ['none', 'frustration', 'anxiety', 'fatigue', 'confusion', 'hope', 'joy'];
+    }
+
+    function isRegion(val) {
+      return val in ['baghdadi', 'southern', 'mosuli', 'western', 'general'];
+    }
+
+    function isDomain(val) {
+      return val in ['education', 'energy', 'general'];
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isUnitFloat(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'role', 'organization', 'department', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'role', 'organization', 'department', 'createdAt', 'updatedAt'])
+        && isBoundedString(data.displayName, 1, 120)
+        && data.role in ['researcher', 'annotator', 'institutional', 'admin']
+        && isBoundedString(data.organization, 0, 160)
+        && isBoundedString(data.department, 0, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
+        && isBoundedString(data.email, 3, 200)
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['grantedBy', 'createdAt'])
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCorpusPhrase(data) {
+      return data.keys().hasAll([
+          'ownerId', 'text', 'primaryEmotion', 'secondaryEmotion',
+          'dialectRegion', 'domain', 'status', 'batchId',
+          'sourceNote', 'reviewerId', 'reviewerEmotion', 'linguisticNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'text', 'primaryEmotion', 'secondaryEmotion',
+          'dialectRegion', 'domain', 'status', 'batchId',
+          'sourceNote', 'reviewerId', 'reviewerEmotion', 'linguisticNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.text, 2, 1000)
+        && isEmotion(data.primaryEmotion)
+        && isOptionalEmotion(data.secondaryEmotion)
+        && isRegion(data.dialectRegion)
+        && isDomain(data.domain)
+        && data.status in ['pending', 'verified', 'disputed']
+        && isBoundedString(data.batchId, 1, 64)
+        && data.batchId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isBoundedString(data.sourceNote, 0, 200)
+        && isBoundedString(data.reviewerId, 0, 128)
+        && isOptionalEmotion(data.reviewerEmotion)
+        && isBoundedString(data.linguisticNotes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScoresMap(scores) {
+      return scores is map
+        && scores.keys().hasAll(['frustration', 'anxiety', 'fatigue', 'confusion', 'hope', 'joy'])
+        && scores.keys().hasOnly(['frustration', 'anxiety', 'fatigue', 'confusion', 'hope', 'joy'])
+        && isUnitFloat(scores.frustration)
+        && isUnitFloat(scores.anxiety)
+        && isUnitFloat(scores.fatigue)
+        && isUnitFloat(scores.confusion)
+        && isUnitFloat(scores.hope)
+        && isUnitFloat(scores.joy);
+    }
+
+    function isValidEmotionAnalysis(data) {
+      return data.keys().hasAll([
+          'ownerId', 'inputText', 'primaryEmotion', 'secondaryEmotion',
+          'confidence', 'ambiguityFlag', 'dialectRegion', 'domain',
+          'scores', 'linguisticExplanation', 'educationalResponse',
+          'modelUsed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'inputText', 'primaryEmotion', 'secondaryEmotion',
+          'confidence', 'ambiguityFlag', 'dialectRegion', 'domain',
+          'scores', 'linguisticExplanation', 'educationalResponse',
+          'modelUsed', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.inputText, 2, 1000)
+        && isEmotion(data.primaryEmotion)
+        && isOptionalEmotion(data.secondaryEmotion)
+        && isUnitFloat(data.confidence)
+        && data.ambiguityFlag is bool
+        && isRegion(data.dialectRegion)
+        && isDomain(data.domain)
+        && isValidScoresMap(data.scores)
+        && isBoundedString(data.linguisticExplanation, 0, 2000)
+        && isBoundedString(data.educationalResponse, 0, 2000)
+        && isBoundedString(data.modelUsed, 1, 80)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExperiment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'modelFamily', 'datasetVersion',
+          'trainCount', 'valCount', 'testCount',
+          'accuracy', 'macroF1', 'weightedF1', 'precision', 'recall',
+          'cohenKappa', 'humanReviewedPct', 'isIndependentTestSet',
+          'validationStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'modelFamily', 'datasetVersion',
+          'trainCount', 'valCount', 'testCount',
+          'accuracy', 'macroF1', 'weightedF1', 'precision', 'recall',
+          'cohenKappa', 'humanReviewedPct', 'isIndependentTestSet',
+          'validationStatus', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.title, 2, 160)
+        && data.modelFamily in ['arabert', 'marbert', 'bilstm', 'svm_tfidf', 'emo6_llm_zero_shot', 'custom']
+        && isBoundedString(data.datasetVersion, 1, 64)
+        && data.trainCount is int && data.trainCount >= 0 && data.trainCount <= 10000000
+        && data.valCount is int && data.valCount >= 0 && data.valCount <= 10000000
+        && data.testCount is int && data.testCount >= 0 && data.testCount <= 10000000
+        && isUnitFloat(data.accuracy)
+        && isUnitFloat(data.macroF1)
+        && isUnitFloat(data.weightedF1)
+        && isUnitFloat(data.precision)
+        && isUnitFloat(data.recall)
+        && (data.cohenKappa is int || data.cohenKappa is float) && data.cohenKappa >= -1 && data.cohenKappa <= 1
+        && (data.humanReviewedPct is int || data.humanReviewedPct is float) && data.humanReviewedPct >= 0 && data.humanReviewedPct <= 100
+        && data.isIndependentTestSet is bool
+        && data.validationStatus in ['preliminary', 'pending_review', 'validated']
+        && isBoundedString(data.notes, 0, 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'level', 'organization', 'periodLabel',
+          'summary', 'methodologyNotes', 'emo6DisclaimerAccepted',
+          'corpusSize', 'verifiedPct', 'bestMacroF1', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'level', 'organization', 'periodLabel',
+          'summary', 'methodologyNotes', 'emo6DisclaimerAccepted',
+          'corpusSize', 'verifiedPct', 'bestMacroF1', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isBoundedString(data.title, 2, 200)
+        && data.level in ['research', 'institutional']
+        && isBoundedString(data.organization, 0, 160)
+        && isBoundedString(data.periodLabel, 0, 80)
+        && isBoundedString(data.summary, 0, 2500)
+        && isBoundedString(data.methodologyNotes, 0, 2500)
+        && data.emo6DisclaimerAccepted is bool
+        && data.corpusSize is int && data.corpusSize >= 0 && data.corpusSize <= 10000000
+        && (data.verifiedPct is int || data.verifiedPct is float) && data.verifiedPct >= 0 && data.verifiedPct <= 100
+        && isUnitFloat(data.bestMacroF1)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEnergyFeedback(data) {
+      return data.keys().hasAll([
+          'ownerId', 'region', 'category', 'summary',
+          'primaryEmotion', 'severity', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'region', 'category', 'summary',
+          'primaryEmotion', 'severity', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.region in ['baghdad', 'basra', 'mosul', 'najaf', 'erbil', 'kirkuk']
+        && data.category in ['outage', 'billing', 'maintenance', 'transformer', 'support', 'other']
+        && isBoundedString(data.summary, 2, 400)
+        && isEmotion(data.primaryEmotion)
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.status in ['open', 'in_progress', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Admin presence markers
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminMarker(incoming())
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. User profiles (no PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role in ['researcher', 'annotator', 'institutional'] || isBootstrapAdmin());
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'organization', 'department', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'organization', 'department', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Isolated PII subcollection
+      match /private/info {
+        allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().email == request.auth.token.email
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().email == request.auth.token.email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(userId);
+      }
+    }
+
+    // 3. Iraqi Dialect Corpus
+    match /corpus/{phraseId} {
+      allow get: if isSignedIn() && isValidId(phraseId) && (existing().ownerId == request.auth.uid || isResearcherOrAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isResearcherOrAdmin());
+      allow create: if isVerified() && isValidId(phraseId) && isValidCorpusPhrase(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(phraseId) && isValidCorpusPhrase(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin or owner full non-immutable edit
+          ((isAdmin() || existing().ownerId == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'primaryEmotion', 'secondaryEmotion', 'dialectRegion', 'domain',
+            'status', 'sourceNote', 'reviewerId', 'reviewerEmotion', 'linguisticNotes', 'updatedAt'
+          ])) ||
+          // Independent reviewer/researcher dual-annotation action
+          (isResearcherOrAdmin() && incoming().reviewerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reviewerId', 'reviewerEmotion', 'linguisticNotes', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerified() && isValidId(phraseId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 4. Saved single-sentence EMO-6 analyses
+    match /analyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(analysisId) && isValidEmotionAnalysis(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(analysisId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 5. Model training experiments
+    match /experiments/{experimentId} {
+      allow get: if isSignedIn() && isValidId(experimentId) && (existing().ownerId == request.auth.uid || isResearcherOrAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isResearcherOrAdmin());
+      allow create: if isVerified() && isValidId(experimentId) && isValidExperiment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(experimentId) && isValidExperiment(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          existing().ownerId == request.auth.uid
+          && existing().validationStatus != 'validated'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'datasetVersion', 'trainCount', 'valCount', 'testCount',
+            'accuracy', 'macroF1', 'weightedF1', 'precision', 'recall',
+            'cohenKappa', 'humanReviewedPct', 'isIndependentTestSet',
+            'validationStatus', 'notes', 'updatedAt'
+          ])
+        ));
+      allow delete: if isVerified() && isValidId(experimentId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 6. Research & Institutional reports
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        existing().ownerId == request.auth.uid || isAdmin() || (existing().level == 'institutional' && isInstitutionalOrAdmin())
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid || isAdmin() || (resource.data.level == 'institutional' && isInstitutionalOrAdmin())
+      );
+      allow create: if isVerified() && isValidId(reportId) && isValidReport(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(reportId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Energy provider institutional feedback (Level 3)
+    match /energy_feedback/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isInstitutionalOrAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isInstitutionalOrAdmin());
+      allow create: if isVerified() && isValidId(recordId) && isValidEnergyFeedback(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(recordId) && isValidEnergyFeedback(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          ((isAdmin() || existing().ownerId == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'region', 'category', 'summary', 'primaryEmotion', 'severity', 'status', 'updatedAt'
+          ])) ||
+          (isInstitutionalOrAdmin() && existing().status != 'resolved' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'severity', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

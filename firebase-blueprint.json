@@ -1,0 +1,303 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Public role and institutional metadata for authenticated users without PII.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["researcher", "annotator", "institutional", "admin"] },
+        "organization": { "type": "string", "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "role", "organization", "department", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private Info",
+      "description": "Isolated PII document storing user email strictly for owner and admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
+    },
+    "CorpusPhrase": {
+      "title": "Iraqi Dialect Corpus Phrase",
+      "description": "Manually labeled Iraqi Arabic utterance under the EMO-6 taxonomy with optional secondary reviewer annotation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "primaryEmotion": {
+          "type": "string",
+          "enum": ["frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "secondaryEmotion": {
+          "type": "string",
+          "enum": ["none", "frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "dialectRegion": {
+          "type": "string",
+          "enum": ["baghdadi", "southern", "mosuli", "western", "general"]
+        },
+        "domain": {
+          "type": "string",
+          "enum": ["education", "energy", "general"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "disputed"]
+        },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceNote": { "type": "string", "maxLength": 200 },
+        "reviewerId": { "type": "string", "maxLength": 128 },
+        "reviewerEmotion": {
+          "type": "string",
+          "enum": ["none", "frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "linguisticNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "text",
+        "primaryEmotion",
+        "secondaryEmotion",
+        "dialectRegion",
+        "domain",
+        "status",
+        "batchId",
+        "sourceNote",
+        "reviewerId",
+        "reviewerEmotion",
+        "linguisticNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmotionAnalysis": {
+      "title": "Saved Emotion Analysis",
+      "description": "Persisted EMO-6 linguistic analysis result for a single Iraqi Arabic sentence.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inputText": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "primaryEmotion": {
+          "type": "string",
+          "enum": ["frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "secondaryEmotion": {
+          "type": "string",
+          "enum": ["none", "frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "confidence": { "type": "number" },
+        "ambiguityFlag": { "type": "boolean" },
+        "dialectRegion": {
+          "type": "string",
+          "enum": ["baghdadi", "southern", "mosuli", "western", "general"]
+        },
+        "domain": {
+          "type": "string",
+          "enum": ["education", "energy", "general"]
+        },
+        "scores": { "type": "object" },
+        "linguisticExplanation": { "type": "string", "maxLength": 2000 },
+        "educationalResponse": { "type": "string", "maxLength": 2000 },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "inputText",
+        "primaryEmotion",
+        "secondaryEmotion",
+        "confidence",
+        "ambiguityFlag",
+        "dialectRegion",
+        "domain",
+        "scores",
+        "linguisticExplanation",
+        "educationalResponse",
+        "modelUsed",
+        "createdAt"
+      ]
+    },
+    "ModelExperiment": {
+      "title": "Model Training Experiment",
+      "description": "Logged experiment metrics comparing model architectures on Iraqi EMO-6 datasets.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "modelFamily": {
+          "type": "string",
+          "enum": ["arabert", "marbert", "bilstm", "svm_tfidf", "emo6_llm_zero_shot", "custom"]
+        },
+        "datasetVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "trainCount": { "type": "integer" },
+        "valCount": { "type": "integer" },
+        "testCount": { "type": "integer" },
+        "accuracy": { "type": "number" },
+        "macroF1": { "type": "number" },
+        "weightedF1": { "type": "number" },
+        "precision": { "type": "number" },
+        "recall": { "type": "number" },
+        "cohenKappa": { "type": "number" },
+        "humanReviewedPct": { "type": "number" },
+        "isIndependentTestSet": { "type": "boolean" },
+        "validationStatus": {
+          "type": "string",
+          "enum": ["preliminary", "pending_review", "validated"]
+        },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "modelFamily",
+        "datasetVersion",
+        "trainCount",
+        "valCount",
+        "testCount",
+        "accuracy",
+        "macroF1",
+        "weightedF1",
+        "precision",
+        "recall",
+        "cohenKappa",
+        "humanReviewedPct",
+        "isIndependentTestSet",
+        "validationStatus",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResearchReport": {
+      "title": "Documented Report",
+      "description": "Academic research report or periodic institutional energy-provider report.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "level": { "type": "string", "enum": ["research", "institutional"] },
+        "organization": { "type": "string", "maxLength": 160 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 2500 },
+        "methodologyNotes": { "type": "string", "maxLength": 2500 },
+        "emo6DisclaimerAccepted": { "type": "boolean" },
+        "corpusSize": { "type": "integer" },
+        "verifiedPct": { "type": "number" },
+        "bestMacroF1": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "level",
+        "organization",
+        "periodLabel",
+        "summary",
+        "methodologyNotes",
+        "emo6DisclaimerAccepted",
+        "corpusSize",
+        "verifiedPct",
+        "bestMacroF1",
+        "createdAt"
+      ]
+    },
+    "EnergyFeedback": {
+      "title": "Energy Provider Feedback Record",
+      "description": "Institutional subscriber feedback record for Iraqi electricity and energy service providers.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "region": {
+          "type": "string",
+          "enum": ["baghdad", "basra", "mosul", "najaf", "erbil", "kirkuk"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["outage", "billing", "maintenance", "transformer", "support", "other"]
+        },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "primaryEmotion": {
+          "type": "string",
+          "enum": ["frustration", "anxiety", "fatigue", "confusion", "hope", "joy"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_progress", "resolved"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "region",
+        "category",
+        "summary",
+        "primaryEmotion",
+        "severity",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "Admin Marker",
+      "description": "Presence-only record granting administrator privileges to a verified UID.",
+      "type": "object",
+      "properties": {
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII user role and organization metadata"
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated user PII (email)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Explicit admin presence markers"
+    },
+    "/corpus/{phraseId}": {
+      "schema": { "$ref": "#/entities/CorpusPhrase" },
+      "description": "Labeled Iraqi dialect corpus utterances for EMO-6 research"
+    },
+    "/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/EmotionAnalysis" },
+      "description": "Saved single-sentence EMO-6 linguistic analyses"
+    },
+    "/experiments/{experimentId}": {
+      "schema": { "$ref": "#/entities/ModelExperiment" },
+      "description": "Logged model training and benchmark experiments"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ResearchReport" },
+      "description": "Documented research and institutional periodic reports"
+    },
+    "/energy_feedback/{recordId}": {
+      "schema": { "$ref": "#/entities/EnergyFeedback" },
+      "description": "Level 3 institutional feedback records for energy providers"
+    }
+  }
+}
