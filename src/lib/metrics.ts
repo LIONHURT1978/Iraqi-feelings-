@@ -328,3 +328,84 @@ export function parseBulkPhrases(
 
   return { items, skippedCount };
 }
+
+export interface ModelEvaluationResult {
+  sampleCount: number;
+  accuracy: number | null;
+  macroPrecision: number | null;
+  macroRecall: number | null;
+  macroF1: number | null;
+  kappa: number | null;
+  confusionMatrix: number[][];
+  perClass: {
+    id: Emo6Class;
+    labelAr: string;
+    support: number;
+    precision: number;
+    recall: number;
+    f1: number;
+  }[];
+}
+
+/**
+ * Evaluates only analyzer-originated phrases that have a completed human review.
+ * primaryEmotion is the model prediction; reviewerEmotion is the human reference.
+ * Imported/manual corpus labels are intentionally excluded.
+ */
+export function computeModelEvaluation(phrases: CorpusPhrase[]): ModelEvaluationResult {
+  const evaluated = phrases.filter(
+    (phrase) =>
+      phrase.sourceNote === 'من محلل الجمل التفاعلي' &&
+      phrase.status === 'verified' &&
+      phrase.reviewerEmotion !== 'none'
+  );
+
+  const size = EMO6_LIST.length;
+  const confusionMatrix = Array.from({ length: size }, () => Array(size).fill(0));
+  const perClass = EMO6_LIST.map((meta, index) => {
+    const support = evaluated.filter((p) => p.reviewerEmotion === meta.id).length;
+    const truePositive = evaluated.filter(
+      (p) => p.reviewerEmotion === meta.id && p.primaryEmotion === meta.id
+    ).length;
+    const predictedPositive = evaluated.filter((p) => p.primaryEmotion === meta.id).length;
+    const precision = predictedPositive ? truePositive / predictedPositive : 0;
+    const recall = support ? truePositive / support : 0;
+    const f1 = precision + recall ? (2 * precision * recall) / (precision + recall) : 0;
+    return { id: meta.id, labelAr: meta.labelAr, support, precision, recall, f1 };
+  });
+
+  for (const phrase of evaluated) {
+    const goldIndex = EMO6_LIST.findIndex((meta) => meta.id === phrase.reviewerEmotion);
+    const predictedIndex = EMO6_LIST.findIndex((meta) => meta.id === phrase.primaryEmotion);
+    if (goldIndex >= 0 && predictedIndex >= 0) confusionMatrix[goldIndex][predictedIndex] += 1;
+  }
+
+  if (evaluated.length === 0) {
+    return {
+      sampleCount: 0,
+      accuracy: null,
+      macroPrecision: null,
+      macroRecall: null,
+      macroF1: null,
+      kappa: null,
+      confusionMatrix,
+      perClass,
+    };
+  }
+
+  const correct = evaluated.filter((p) => p.primaryEmotion === p.reviewerEmotion).length;
+  const supportedClasses = perClass.filter((item) => item.support > 0);
+  const mean = (key: 'precision' | 'recall' | 'f1') =>
+    supportedClasses.reduce((sum, item) => sum + item[key], 0) / supportedClasses.length;
+
+  return {
+    sampleCount: evaluated.length,
+    accuracy: correct / evaluated.length,
+    macroPrecision: mean('precision'),
+    macroRecall: mean('recall'),
+    macroF1: mean('f1'),
+    kappa: computeCohenKappa(evaluated).kappa,
+    confusionMatrix,
+    perClass,
+  };
+}
