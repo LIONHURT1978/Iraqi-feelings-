@@ -895,6 +895,7 @@ function Emo6Workspace() {
               {activeView === 'experiments' && (
                 <ExperimentsView
                   experiments={activeExperiments}
+                  corpus={activeCorpus}
                   level={level}
                   onAddExperiment={handleAddExperiment}
                   onDeleteExperiment={handleDeleteExperiment}
